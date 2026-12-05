@@ -1,186 +1,180 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""批量调用 gpt-image-2 为扫雪老人场景图提示词生成图片。"""
+"""批量生成扫雪老人场景图。
+
+优先图生图（参考 S2_小区楼下全景.png），
+图生图接口不可用时自动降级为文生图；也可用 --text-only 强制文生图。
+
+用法示例：
+    # 全量生成
+    python 7_snow_scene_images.py
+
+    # 只生成单张
+    python 7_snow_scene_images.py --file 01_暴雪小区楼下全景.md
+
+    # 强制文生图（图生图接口不稳定时）
+    python 7_snow_scene_images.py --text-only
+
+    # 关闭自动降级
+    python 7_snow_scene_images.py --no-fallback
+
+    # 设置重试次数
+    python 7_snow_scene_images.py --retries 2
+"""
 
 import argparse
-import base64
-import io
 import os
 import re
 import time
 
-from openai import OpenAI
+from utils.image_gen import (
+    clean_prompt,
+    fix_size,
+    get_client,
+    image_to_image,
+    save_png,
+    text_to_image,
+)
 
-MODEL = "gpt-image-2"
-BASE_URL = "https://model.in.zhihu.com/v1/"
-SIZE = "1824x1024"  # 16:9
+HERE = os.path.dirname(os.path.abspath(__file__))
 
-PROMPT_DIR = "../data/扫雪老人_场景图提示词"
-OUT_DIR = "../data/扫雪老人_场景图"
-MAX_RETRIES = 3
-RETRY_DELAY = 5
+PROMPTS_DIR = os.path.join(HERE, "../data/扫雪老人_场景图提示词")
+OUT_DIR = os.path.join(HERE, "../data/扫雪老人_场景图")
+BASE_REF_IMAGE = os.path.join(HERE, "../data/关键场景/场景图/S2_小区楼下全景.png")
 
+SIZE = "1824x1024"
+RETRY_DELAY = 10
+REQUEST_TIMEOUT = 180
+
+# 图生图提示词前缀：告知模型参考图的用途
 SCENE_REF_PREFIX = (
-    "【场景参考】严格参照附件参考图，保持同一B市居民小区、同一九层及以上带电梯老小区建筑、"
-    "同一2000年代建成但维护尚可、不破败的冷灰蓝外墙、"
-    "同一深绿色单元门、同一诺兰式末日胶片质感、同一低饱和冷蓝灰色调和暴雪氛围，"
-    "仅按以下提示词改变机位和场景内容，不要换成低层步梯楼、无电梯老破小，不要换小区风格，不要换画风。\n\n"
+    "【图生图参考】严格参照附件中的S2小区楼下全景参考图，"
+    "保持相同的小区环境、楼体特征、外墙配色体系（浅暖灰米黄淡粉砖浅灰蓝）、"
+    "诺兰式末日灾难片质感，在此基础上生成以下场景：\n\n"
+)
+
+# 文生图兜底前缀：将参考图特征用文字详细描述
+TEXT_STYLE_PREFIX = (
+    "【环境底色】中国北方城市普通居民小区，10层以上带电梯板式住宅楼，"
+    "2000年代建成维护尚可，外墙浅暖灰米黄淡粉砖浅灰蓝，深绿色单元入口，"
+    "2030年极寒暴雪封城，零下50度，低饱和冷蓝灰色调，柯达胶片末日灾难质感，"
+    "暴雪明显但楼体轮廓清晰可辨，不要一片白雾，不要破败危房，无人物无文字。"
+    "在此环境基础上生成以下场景：\n\n"
 )
 
 
-def clean_key(key):
-    for ch in "\"\"''\u2018\u2019\u201c\u201d":
-        key = key.replace(ch, "")
-    return key.strip()
+def extract_text_blocks(md_path):
+    """从 md 文件提取 ```text 代码块，返回列表。"""
+    with open(md_path, encoding="utf-8") as f:
+        content = f.read()
+    return re.findall(r"```text\s*\n(.*?)```", content, re.DOTALL)
 
 
-def clean_prompt(text):
-    return (
-        text.replace("\u2018", "'").replace("\u2019", "'")
-            .replace("\u201c", '"').replace("\u201d", '"')
-    )
+def build_prompts(md_path):
+    """返回 (edit_prompt, text_prompt)。"""
+    blocks = extract_text_blocks(md_path)
+    main = blocks[0].strip() if blocks else ""
+    edit_prompt = clean_prompt(SCENE_REF_PREFIX + main)
+    text_prompt = clean_prompt(TEXT_STYLE_PREFIX + main)
+    return edit_prompt, text_prompt
 
 
-def strip_prompt_spaces(text):
-    return re.sub(r"\s+", "", text)
+def call_edit(client, edit_prompt, size):
+    return image_to_image(client, edit_prompt, size, BASE_REF_IMAGE)
 
 
-def fix_size(size):
-    size = str(size).strip().lower().replace("×", "x").replace("*", "x")
-    m = re.fullmatch(r"(\d+)\s*x\s*(\d+)", size)
-    if not m:
-        raise ValueError("尺寸格式应为：宽x高，例如 1824x1024")
-    w, h = int(m.group(1)), int(m.group(2))
-    return f"{w // 16 * 16}x{h // 16 * 16}"
+def call_generate(client, text_prompt, size):
+    return text_to_image(client, text_prompt, size)
 
 
-def load_md_prompt(path):
-    with open(path, encoding="utf-8") as f:
-        text = f.read()
-    blocks = re.findall(r"```text\s*\n(.*?)```", text, re.DOTALL)
-    if not blocks:
-        raise ValueError(f"未找到提示词代码块：{path}")
-    return strip_prompt_spaces("".join(blocks))
+def generate_one(client, md_path, size, retries, text_only, no_fallback):
+    edit_prompt, text_prompt = build_prompts(md_path)
+    name = os.path.splitext(os.path.basename(md_path))[0]
+    out_path = os.path.join(OUT_DIR, name + ".png")
 
-
-def save_png(b64_data, out_path):
-    from PIL import Image
-    data = base64.b64decode(b64_data)
-    img = Image.open(io.BytesIO(data)).convert("RGB")
-    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    img.save(out_path)
-
-
-def format_api_prompt(prompt, ref_img_path=None):
-    prompt = clean_prompt(prompt)
-    if ref_img_path:
-        return clean_prompt(SCENE_REF_PREFIX + prompt)
-    return prompt
-
-
-def call_api(client, prompt, size, ref_img_path=None):
-    prompt = format_api_prompt(prompt, ref_img_path)
-    if ref_img_path:
-        with open(ref_img_path, "rb") as f:
-            resp = client.images.edit(
-                model=MODEL, prompt=prompt, size=size, n=1, image=f,
-            )
+    if text_only:
+        print(f"  [文生图] {name}")
+        b64 = _retry(lambda: call_generate(client, text_prompt, size), retries)
+        mode = "文生图"
     else:
-        resp = client.images.generate(model=MODEL, prompt=prompt, size=size, n=1)
-    return resp.data[0].b64_json
+        print(f"  [图生图] {name}")
+        b64 = None
+        for attempt in range(1, retries + 2):
+            try:
+                b64 = call_edit(client, edit_prompt, size)
+                break
+            except Exception as exc:
+                if attempt > retries:
+                    if no_fallback:
+                        raise
+                    print(f"    ↳ 图生图失败，切换文生图兜底（{exc}）")
+                    b64 = _retry(lambda: call_generate(client, text_prompt, size), retries)
+                    mode = "文生图(兜底)"
+                    break
+                print(f"    ! 失败，{RETRY_DELAY}s 后重试（{attempt}/{retries}）：{exc}")
+                time.sleep(RETRY_DELAY)
+        else:
+            mode = "图生图"
+        if b64 is not None and "mode" not in dir():
+            mode = "图生图"
+
+    save_png(b64, out_path)
+    print(f"  ✓ 已保存（{mode}）：{out_path}")
 
 
-def generate_one_image(
-    client, prompt, size, out_path,
-    ref_img_path=None,
-    retries=MAX_RETRIES, retry_delay=RETRY_DELAY,
-):
-    """生成单张图；失败时重试，超过次数后返回 False。"""
+def _retry(fn, retries):
     for attempt in range(1, retries + 2):
         try:
-            b64 = call_api(client, prompt, size, ref_img_path)
-            save_png(b64, out_path)
-            return True
+            return fn()
         except Exception as exc:
             if attempt > retries:
-                print(f"  ✗ 失败：{out_path}")
-                print(f"    已重试 {retries} 次，最后错误：{exc}")
-                return False
-
-            print(f"  ! 生成失败，{retry_delay} 秒后重试（第 {attempt}/{retries} 次）：{exc}")
-            time.sleep(retry_delay)
-
-
-def list_prompt_files(prompt_dir):
-    files = sorted(f for f in os.listdir(prompt_dir) if f.endswith(".md"))
-    return [os.path.join(prompt_dir, f) for f in files]
+                raise
+            print(f"    ! 失败，{RETRY_DELAY}s 后重试（{attempt}/{retries}）：{exc}")
+            time.sleep(RETRY_DELAY)
 
 
 def main():
-    here = os.path.dirname(os.path.abspath(__file__))
-    parser = argparse.ArgumentParser(description="扫雪老人场景图批量文生图")
-    parser.add_argument("--prompt-dir", default=PROMPT_DIR, help="提示词目录")
-    parser.add_argument("--out-dir", default=OUT_DIR, help="输出目录")
-    parser.add_argument("--size", default=SIZE, help="图片尺寸，默认 1824x1024")
-    parser.add_argument("--file", default=None, help="只生成指定 md 文件名，例如 01_暴雪小区楼下全景.md")
-    parser.add_argument("--retries", type=int, default=MAX_RETRIES, help="单张图片失败后的重试次数，默认 3")
-    parser.add_argument("--retry-delay", type=int, default=RETRY_DELAY, help="每次重试前等待秒数，默认 5")
-    parser.add_argument(
-        "--no-chain-ref", action="store_true",
-        help="禁用链式参考，每张都用纯文生图",
-    )
+    parser = argparse.ArgumentParser(description="批量生成扫雪老人场景图")
+    parser.add_argument("--file", help="只生成指定文件（文件名，如 01_暴雪小区楼下全景.md）")
+    parser.add_argument("--retries", type=int, default=3, help="每张图重试次数（默认3）")
+    parser.add_argument("--text-only", action="store_true", help="强制文生图，跳过图生图")
+    parser.add_argument("--no-fallback", action="store_true", help="图生图失败时不自动降级文生图")
     args = parser.parse_args()
 
-    if args.retries < 0:
-        raise SystemExit("--retries 不能小于 0")
-    if args.retry_delay < 0:
-        raise SystemExit("--retry-delay 不能小于 0")
+    if not args.text_only and not os.path.isfile(BASE_REF_IMAGE):
+        print(f"⚠ 未找到参考图 {BASE_REF_IMAGE}，自动切换文生图模式")
+        args.text_only = True
 
-    api_key = clean_key(os.environ.get("MODEL_API_KEY") or os.environ.get("OPENAI_API_KEY") or "")
-    if not api_key:
-        raise SystemExit("请先设置环境变量：export MODEL_API_KEY=sk-你的key")
+    os.makedirs(OUT_DIR, exist_ok=True)
 
-    prompt_dir = os.path.join(here, args.prompt_dir)
-    out_dir = os.path.join(here, args.out_dir)
-    size = fix_size(args.size)
-    client = OpenAI(base_url=BASE_URL, api_key=api_key)
-
-    files = list_prompt_files(prompt_dir)
     if args.file:
-        files = [os.path.join(prompt_dir, args.file)]
+        md_files = [os.path.join(PROMPTS_DIR, args.file)]
+    else:
+        md_files = sorted(
+            os.path.join(PROMPTS_DIR, f)
+            for f in os.listdir(PROMPTS_DIR)
+            if f.endswith(".md")
+        )
 
-    chain_ref = not args.no_chain_ref
-    mode = "链式图生图（第2张起参考前一张）" if chain_ref else "纯文生图"
-    print(f"共 {len(files)} 张场景图待生成，尺寸 {size}，模式 {mode}，失败最多重试 {args.retries} 次")
+    from openai import OpenAI
+    from utils.image_gen import BASE_URL, get_api_key
+    client = OpenAI(
+        base_url=BASE_URL,
+        api_key=get_api_key(),
+        timeout=REQUEST_TIMEOUT,
+    )
 
-    ok, fail = 0, 0
-    last_ref_path = None
-    for i, path in enumerate(files, 1):
-        name = os.path.splitext(os.path.basename(path))[0]
-        out_path = os.path.join(out_dir, f"{name}.png")
-        prompt = load_md_prompt(path)
-        ref_img_path = last_ref_path if chain_ref else None
+    size = fix_size(SIZE)
+    print(f"尺寸：{size}，参考图：{'无（文生图）' if args.text_only else BASE_REF_IMAGE}")
+    print(f"共 {len(md_files)} 张待生成\n")
 
-        print(f"[{i}/{len(files)}] 生成中：{name}（{len(prompt)} 字符）")
-        if ref_img_path:
-            print(f"  参考图：{ref_img_path}")
-        else:
-            print("  参考图：无（首张文生图）")
+    for md_path in md_files:
+        if not os.path.isfile(md_path):
+            print(f"  ✗ 找不到文件：{md_path}")
+            continue
+        generate_one(client, md_path, size, args.retries, args.text_only, args.no_fallback)
 
-        if generate_one_image(
-            client, prompt, size, out_path,
-            ref_img_path=ref_img_path,
-            retries=args.retries, retry_delay=args.retry_delay,
-        ):
-            ok += 1
-            last_ref_path = out_path
-            print(f"  ✓ 已保存：{out_path}")
-        else:
-            fail += 1
-
-    print(f"完成：成功 {ok} 张，失败 {fail} 张")
-    if fail:
-        raise SystemExit(1)
+    print("\n全部完成。")
 
 
 if __name__ == "__main__":
