@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """按分镜图和动态描述词，调用 Vidu 参考生视频。
 
-分镜图作为参考图，动态描述词作为提示词。时长 5 秒，无台词、无配音。
+分镜图作为参考图，动态描述词作为提示词。时长 8 秒，无台词、无配音。
 Vidu 使用 Q4（model_version=3.4），竖屏 9:16、1080p。
 
 默认读取：
@@ -16,9 +16,11 @@ Vidu 使用 Q4（model_version=3.4），竖屏 9:16、1080p。
 Token 读环境变量 VIDU_TOKEN；未设置时用 ~/.cursor/mcp.json 里的 Vidu 配置。
 """
 
+import http.client
 import json
 import os
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -26,15 +28,71 @@ from paths import motion_file, project_dir
 
 MCP_URL = "https://service.vidu.cn/vidu/mcp"
 MODEL_VERSION = "3.4"  # Vidu Q4
-DURATION = 5
+DURATION = 8
 RESOLUTION = "1080p"
 ASPECT_RATIO = "9:16"
 MOVEMENT = "medium"
 NO_DIALOGUE = (
-    "按提示词顺序完成各段动作和画面变化，保持参考图的半写实3D动画风格及已有角色外貌，"
+    "按提示词顺序完成各段动作和画面变化，全程保持参考图的3D动画电影画风和已有角色外貌，"
+    "皮肤、头发、服装和场景都维持动画渲染质感，不要变成真人实拍或照片。"
     "空景不添加人物。无台词、口型、旁白或字幕。"
 )
 DEFAULT_TITLE = "巴菲特"
+TRANSIENT_ERRORS = (
+    urllib.error.URLError,
+    TimeoutError,
+    ConnectionError,
+    http.client.HTTPException,
+)
+
+
+class ViduError(Exception):
+    def __init__(self, message: str, *, code: str = "", status: int = 0, retryable: bool = False):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+        self.retryable = retryable
+        self.fatal = status in {401, 403}
+
+
+def vidu_error_from(payload) -> ViduError:
+    error = payload
+    if isinstance(payload, dict):
+        structured = payload.get("structuredContent")
+        if isinstance(structured, dict) and structured.get("error"):
+            error = structured["error"]
+        elif isinstance(payload.get("error"), dict):
+            error = payload["error"]
+    if not isinstance(error, dict):
+        return ViduError(str(payload))
+    code = str(error.get("code") or "")
+    message = str(error.get("message") or error)
+    status = int(error.get("http_status") or 0)
+    retryable = bool(error.get("retryable")) or status in {408, 429} or status >= 500
+    text = f"{code}：{message}" if code else message
+    if code == "AuditSubmitIllegal":
+        text = (
+            "内容审核未通过（AuditSubmitIllegal）。"
+            "请修改这一条的分镜图或动态描述词；原样重试不会通过。"
+        )
+    return ViduError(text, code=code, status=status, retryable=retryable)
+
+
+def retry_call(action, label: str, attempts: int = 4):
+    delay = 5
+    for attempt in range(1, attempts + 1):
+        try:
+            return action()
+        except ViduError as exc:
+            if not exc.retryable or attempt == attempts:
+                raise
+            print(f"  {label}失败，{delay} 秒后重试（{attempt}/{attempts}）：{exc}", flush=True)
+        except TRANSIENT_ERRORS as exc:
+            if attempt == attempts:
+                raise
+            print(f"  {label}失败，{delay} 秒后重试（{attempt}/{attempts}）：{exc}", flush=True)
+        time.sleep(delay)
+        delay = min(delay * 2, 30)
 
 
 def vidu_token() -> str:
@@ -54,7 +112,7 @@ class Vidu:
         self.session = None
         self._id = 0
 
-    def _post(self, payload: dict) -> dict:
+    def _post_once(self, payload: dict) -> dict:
         headers = {
             "Authorization": self.auth,
             "Content-Type": "application/json",
@@ -70,11 +128,40 @@ class Vidu:
             return {}
         data = json.loads(raw)
         if "error" in data:
-            raise SystemExit(data["error"])
+            raise vidu_error_from(data["error"])
         return data.get("result") or {}
 
+    def _post(self, payload: dict) -> dict:
+        tool = ""
+        if payload.get("method") == "tools/call":
+            tool = str((payload.get("params") or {}).get("name") or "")
+        # generate 可能已经在服务端入队，超时后重试会重复扣积分。
+        can_retry = tool != "generate"
+        delay = 5
+        for attempt in range(1, 5):
+            try:
+                return self._post_once(payload)
+            except ViduError as exc:
+                if not can_retry or not exc.retryable or attempt == 4:
+                    raise
+                print(f"  接口暂时失败，{delay} 秒后重试（{attempt}/4）：{exc}", flush=True)
+            except TRANSIENT_ERRORS as exc:
+                if not can_retry or attempt == 4:
+                    raise
+                print(f"  请求失败，{delay} 秒后重试（{attempt}/4）：{exc}", flush=True)
+                self.session = None
+            time.sleep(delay)
+            delay = min(delay * 2, 30)
+            if payload.get("method") not in {"initialize", "notifications/initialized"}:
+                try:
+                    self.connect()
+                except TRANSIENT_ERRORS as exc:
+                    print(f"  重新连接失败：{exc}", flush=True)
+        raise RuntimeError("请求重试失败")
+
     def connect(self):
-        self._post({
+        self.session = None
+        self._post_once({
             "jsonrpc": "2.0",
             "id": self._next(),
             "method": "initialize",
@@ -84,7 +171,7 @@ class Vidu:
                 "clientInfo": {"name": "vidu-script", "version": "1.0"},
             },
         })
-        self._post({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        self._post_once({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     def call(self, name: str, arguments: dict) -> dict:
         result = self._post({
@@ -94,16 +181,16 @@ class Vidu:
             "params": {"name": name, "arguments": arguments},
         })
         if result.get("isError"):
-            raise SystemExit(result)
+            raise vidu_error_from(result)
         structured = result.get("structuredContent")
         if isinstance(structured, dict):
             if structured.get("ok") is False:
-                raise SystemExit(structured.get("error") or structured)
+                raise vidu_error_from(structured.get("error") or structured)
             return structured.get("data") or structured
         text = result.get("content", [{}])[0].get("text", "")
         parsed = json.loads(text) if text else {}
         if parsed.get("ok") is False:
-            raise SystemExit(parsed.get("error") or parsed)
+            raise vidu_error_from(parsed.get("error") or parsed)
         return parsed.get("data") or parsed
 
     def _next(self) -> int:
@@ -111,24 +198,29 @@ class Vidu:
         return self._id
 
 
-def upload_image(client: Vidu, path: Path) -> str:
+def upload_image_once(client: Vidu, path: Path) -> str:
     size = path.stat().st_size
     slot = client.call("prepare_upload", {"kind": "image", "size_bytes": size})
-    req = urllib.request.Request(slot["put_url"], data=path.read_bytes(), method="PUT", headers=slot["headers"])
-    with urllib.request.urlopen(req, timeout=120) as resp:
+    body = path.read_bytes()
+    req = urllib.request.Request(slot["put_url"], data=body, method="PUT", headers=slot["headers"])
+    with urllib.request.urlopen(req, timeout=300) as resp:
         etag = (resp.headers.get("ETag") or "").strip().strip('"')
     if not etag:
-        raise SystemExit(f"上传没有返回 ETag：{path.name}")
+        raise ViduError(f"上传没有返回 ETag：{path.name}")
     client.call("complete_upload", {"upload_id": slot["upload_id"], "etag": etag, "kind": "image"})
-    deadline = time.time() + 120
+    deadline = time.time() + 180
     while time.time() < deadline:
         status = client.call("get_upload_status", {"upload_id": slot["upload_id"]})
         if status.get("state") == "ready":
             return status["uri"]
         if status.get("state") == "failed":
-            raise SystemExit(f"图片未通过 Vidu 校验：{path.name} {status.get('error_message', '')}")
+            raise ViduError(f"图片未通过 Vidu 校验：{path.name} {status.get('error_message', '')}")
         time.sleep(3)
-    raise SystemExit(f"图片处理超时：{path.name}")
+    raise ViduError(f"图片处理超时：{path.name}", retryable=True)
+
+
+def upload_image(client: Vidu, path: Path) -> str:
+    return retry_call(lambda: upload_image_once(client, path), f"上传 {path.name}")
 
 
 def generate_video(client: Vidu, image_uri: str, prompt: str) -> dict:
@@ -146,7 +238,7 @@ def generate_video(client: Vidu, image_uri: str, prompt: str) -> dict:
     }
     quote = client.call("quote_generation", args)
     if quote.get("can_submit") is False:
-        raise SystemExit(f"报价不允许提交：{quote}")
+        raise ViduError(f"报价不允许提交：{quote}")
     print(f"  预计消耗 {quote.get('cost_credits')} 积分")
     return client.call("generate", args)
 
@@ -161,12 +253,12 @@ def wait_task(client: Vidu, task_id: str) -> str:
             creations = task.get("creations") or []
             uri = creations[0].get("download_uri") if creations else ""
             if not uri:
-                raise SystemExit(f"任务成功但没有下载地址：{task_id}")
+                raise ViduError(f"任务成功但没有下载地址：{task_id}")
             return uri
         if state in {"failed", "canceled"}:
-            raise SystemExit(f"任务失败：{task_id} {task.get('err_msg') or task.get('err_code')}")
+            raise ViduError(f"任务失败：{task_id} {task.get('err_msg') or task.get('err_code')}")
         time.sleep(8)
-    raise SystemExit(f"任务超时：{task_id}")
+    raise ViduError(f"任务超时：{task_id}", retryable=True)
 
 
 def load_prompts(path: Path) -> list[str]:
@@ -175,6 +267,19 @@ def load_prompts(path: Path) -> list[str]:
     if not isinstance(prompts, list) or not prompts:
         raise SystemExit(f"没有读到动态描述词：{path}")
     return [str(item).strip() for item in prompts if str(item).strip()]
+
+
+def download_video(url: str, dest: Path) -> None:
+    def once() -> None:
+        partial = dest.with_suffix(dest.suffix + ".part")
+        try:
+            urllib.request.urlretrieve(url, partial)
+            partial.replace(dest)
+        except Exception:
+            partial.unlink(missing_ok=True)
+            raise
+
+    retry_call(once, f"下载 {dest.name}")
 
 
 def main():
@@ -186,6 +291,7 @@ def main():
     parser.add_argument("--prompts", default="", help="动态描述词 json，默认 output/<人物>/动态描述词.json")
     parser.add_argument("--start", type=int, default=1, help="从第几条开始，默认 1")
     parser.add_argument("--count", type=int, default=0, help="只生成几条，0 表示直到最后一条")
+    parser.add_argument("--force", action="store_true", help="已有原视频也重新生成")
     args = parser.parse_args()
 
     image_dir = Path(args.image_dir) if args.image_dir else project_dir(args.title)
@@ -197,19 +303,38 @@ def main():
         raise SystemExit(f"缺少分镜图：{', '.join(missing)}")
 
     client = Vidu(vidu_token())
-    client.connect()
+    retry_call(client.connect, "连接 Vidu")
+    failed: list[str] = []
     for i, (image, prompt) in enumerate(zip(images, prompts), 1):
         if i < args.start:
             continue
         if args.count and i >= args.start + args.count:
             break
         out = image.with_name(f"{image.stem}_原视频.mp4")
+        if out.exists() and out.stat().st_size > 0 and not args.force:
+            print(f"跳过 {i}/{len(prompts)}：已有 {out.name}")
+            continue
         print(f"生成 {i}/{len(prompts)}：{image.name}")
-        uri = upload_image(client, image)
-        task = generate_video(client, uri, prompt)
-        download = wait_task(client, task["id"])
-        urllib.request.urlretrieve(download, out)
+        try:
+            uri = upload_image(client, image)
+            task = generate_video(client, uri, prompt)
+            download_video(wait_task(client, task["id"]), out)
+        except ViduError as exc:
+            if exc.fatal:
+                raise SystemExit(str(exc)) from exc
+            print(f"  本条失败，继续下一条：{exc}")
+            failed.append(f"{image.name}：{exc}")
+            continue
+        except TRANSIENT_ERRORS as exc:
+            print(f"  本条网络失败，继续下一条：{exc}")
+            failed.append(f"{image.name}：网络失败 {exc}")
+            continue
         print(f"已写入 {out}")
+    if failed:
+        print("\n以下分镜没有生成，已完成的片段已保存：")
+        for item in failed:
+            print(f"  {item}")
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

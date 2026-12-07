@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""给每个 5 秒分镜添加配音和烧录字幕。
+"""给每个 8 秒分镜添加配音和烧录字幕。
 
-首次运行会用 AI Gateway 把长文案压缩为适合 5 秒朗读的短句，之后复用结果。
+首次运行会用 AI Gateway 把长文案收成适合 8 秒朗读的旁白，之后复用结果。
 配音优先使用免费的 Edge Neural TTS；服务不可用时自动参考“人生副本”工作流，
 改用 macOS say 生成 AIFF，再通过 FFmpeg 转成 MP3。
 
@@ -35,17 +35,21 @@ DEFAULT_VIDU_VOICE = "male-qn-jingying-jingpin"  # 精英青年
 DEFAULT_RATE = "+8%"
 VIDU_MCP_URL = "https://service.vidu.cn/vidu/mcp"
 
-SYSTEM_PROMPT = """你是短视频历史口播文案编辑。
-把每条历史事迹压缩成一条能在5秒内自然读完的中文旁白。
+SYSTEM_PROMPT = """你是短视频口播编辑。把每条事迹改成8秒内能听懂的中文旁白，像跟普通人讲刚刚发生的事。
 
 要求：
-- 每条14到22个汉字，保留年龄、年份或最关键的成就。
-- 保留每镜的剧情作用：首镜抛出困局，中段突出主角的选择或转折，末镜交代结果；别压缩成单纯的年龄与事件列表。
-- 用具体动词和简短反差写出节奏，不夸大或改变史实。
-- 删除资料来源、书名号、括号、复杂金额和次要背景。
-- 不写标题，不使用序号，不添加输入中没有的事实。
+- 每条写成2到3句短句，句与句之间用句号断开。不要写成一句话到底，也不要只用逗号把好几件事粘成一句。
+- 每句只说一件事。先说当时的处境，再说主角怎么选，最后说结果。
+- 用日常口语。观众不熟悉的行话、黑话、比喻和套话要换成大白话，例如不说“稳赚曝光的女二定妆”，说“去演一部肯定有曝光的大戏，演第二女主角”。
+- 整段36到48个汉字，保留年份和这一镜最关键的事实。
+- 不夸大、不改变事实。删掉资料来源、书名号、括号、复杂金额和次要背景。
+- 不写标题，不加序号，不补充输入里没有的事实。
+- 年份、作品和事件以输入为准，不要换成更早的旧事。
 - 输入几条就输出几条，顺序严格一致。
-- 只输出 JSON：{"output":["旁白1","旁白2"]}"""
+- 只输出 JSON：{"output":["旁白1","旁白2"]}
+
+差：片方催他接一部稳赚热度的大制作配角，他推掉邀约去拍小成本主角，赌上到手的优质资源。
+好：片方催他去大制作里演配角。他没去，接了小成本戏的主角。到手的好机会，他自己放下了。"""
 
 
 def command(args: list[str], capture: bool = False) -> str:
@@ -336,6 +340,10 @@ def make_voice(
 
 def find_font() -> str:
     choices = [
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/msyhbd.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+        "C:/Windows/Fonts/simsun.ttc",
         "/System/Library/Fonts/PingFang.ttc",
         "/System/Library/Fonts/STHeiti Light.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -343,9 +351,16 @@ def find_font() -> str:
     return next((font for font in choices if Path(font).exists()), "")
 
 
-def wrap_caption(text: str, max_chars: int = 13) -> list[str]:
+def wrap_caption(text: str, max_chars: int = 14) -> list[str]:
     text = re.sub(r"\s+", "", text)
-    return [text[i : i + max_chars] for i in range(0, len(text), max_chars)] or [text]
+    lines: list[str] = []
+    while text:
+        cut = min(max_chars, len(text))
+        if cut < len(text) and text[cut] in "，。！？、；：,.!?;:":
+            cut += 1
+        lines.append(text[:cut])
+        text = text[cut:]
+    return lines or [text]
 
 
 def make_subtitle(text: str, output: Path, width: int, height: int, font_path: str) -> None:

@@ -52,8 +52,11 @@ def first_missing(folder: Path, suffix: str, count: int) -> int:
 
 def run(command: list[str], dry_run: bool) -> None:
     print(f"\n$ {shlex.join(command)}", flush=True)
-    if not dry_run:
-        subprocess.run(command, cwd=ROOT, check=True)
+    if dry_run:
+        return
+    result = subprocess.run(command, cwd=ROOT)
+    if result.returncode != 0:
+        raise SystemExit(f"步骤失败，退出码 {result.returncode}")
 
 
 def main() -> None:
@@ -119,7 +122,7 @@ def main() -> None:
 
     execute(
         3,
-        "生成角色参考图",
+        "下载角色参考图",
         character.exists(),
         [
             python,
@@ -154,7 +157,9 @@ def main() -> None:
 
     video_count = json_count(motion, "output")
     video_command = [python, str(VIDU / "6_generate_videos.py"), "--title", title]
-    if not args.force and not ran_previous and video_count:
+    if args.force:
+        video_command.append("--force")
+    elif not ran_previous and video_count:
         video_command += ["--start", str(first_missing(media_dir, "_原视频.mp4", video_count))]
     execute(
         6,
@@ -200,4 +205,4 @@ def main() -> None:
 if __name__ == "__main__":
     main()
 
-# python vidu/9_run_full_pipeline.py --title 巴菲特 --force
+# python vidu/9_run_full_pipeline.py --title 布兰妮 --force
