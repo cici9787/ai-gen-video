@@ -72,3 +72,6 @@ python example/text2image.py --example
 ## License
 
 Private / 个人创作项目素材工具，请勿泄露 API Key。
+
+Plan
+剧本：Gemini 4 Neon
