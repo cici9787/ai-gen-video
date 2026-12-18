@@ -1,0 +1,56 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.709
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Songti SC,64,&H00FFFFFF,&H000000FF,&H00141414,&H00000000,0,0,0,0,100,100,0,0,1,2,1,2,60,60,190,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:12.41,0:00:15.92,Default,,0,0,0,,背包一上肩出站的风\N把站牌吹得直晃\N{\fnGeorgia\fs38\i1}Backpack on, the station wind\Nshakes the signs
+Dialogue: 0,0:00:15.92,0:00:25.73,Default,,0,0,0,,这城市楼比人多\N我先找个落脚的地方\N{\fnGeorgia\fs38\i1}More towers than people here\NFirst, a place to land
+Dialogue: 0,0:00:25.73,0:00:29.38,Default,,0,0,0,,双肩包往站台一放\N风把它吹得直响\N{\fnGeorgia\fs38\i1}I set my pack on the platform\NThe wind snaps it loud
+Dialogue: 0,0:00:29.38,0:00:32.57,Default,,0,0,0,,那年的我除了倔什么也没带上\N{\fnGeorgia\fs38\i1}That year I brought nothing but stubbornness
+Dialogue: 0,0:00:32.57,0:00:35.76,Default,,0,0,0,,爸那条语音我听了三年\N一遍遍往回放\N{\fnGeorgia\fs38\i1}Dad's voice note, three years on\NI keep playing it back
+Dialogue: 0,0:00:35.76,0:00:39.03,Default,,0,0,0,,他说混不下去就回来\N我回了个嗯就再没敢讲\N{\fnGeorgia\fs38\i1}"If you can't make it, come home."\NI answered, "Mm," and never dared more
+Dialogue: 0,0:00:39.03,0:00:42.28,Default,,0,0,0,,隔断房的窗只够装下\N别人家的灯光\N{\fnGeorgia\fs38\i1}This little window only holds\Nsomeone else's light
+Dialogue: 0,0:00:42.28,0:00:45.52,Default,,0,0,0,,我抬头看那盏灯\N心里说有一天我也要亮\N{\fnGeorgia\fs38\i1}I look up at that lamp and think\None day I'll shine too
+Dialogue: 0,0:00:45.52,0:00:48.74,Default,,0,0,0,,夜里听隔壁翻身\N听整座城睡得正香\N{\fnGeorgia\fs38\i1}At night I hear next door turn\Nthe whole city sleeping deep
+Dialogue: 0,0:00:48.74,0:00:52.24,Default,,0,0,0,,只有我睁着眼\N把明天在心里排成一行\N{\fnGeorgia\fs38\i1}Only I stay awake\Nlining tomorrow up in my head
+Dialogue: 0,0:00:52.24,0:00:58.71,Default,,0,0,0,,我住隔断房墙薄得听见\N{\fnGeorgia\fs38\i1}I live in a partitioned room, the wall so thin I hear
+Dialogue: 0,0:00:58.71,0:01:06.01,Default,,0,0,0,,隔壁也在小声说再撑一年\N{\fnGeorgia\fs38\i1}Next door whispers too: hold on one more year
+Dialogue: 0,0:01:06.01,0:01:09.28,Default,,0,0,0,,嘿嘿再撑一年\N{\fnGeorgia\fs38\i1}Hey hey, one more year
+Dialogue: 0,0:01:09.28,0:01:12.49,Default,,0,0,0,,嘿嘿会好起来的\N{\fnGeorgia\fs38\i1}Hey hey, it'll get better
+Dialogue: 0,0:01:12.49,0:01:15.77,Default,,0,0,0,,嘿嘿再撑一年\N{\fnGeorgia\fs38\i1}Hey hey, one more year
+Dialogue: 0,0:01:15.77,0:01:18.06,Default,,0,0,0,,嘿嘿会好起来的\N{\fnGeorgia\fs38\i1}Hey hey, it'll get better
+Dialogue: 0,0:01:18.06,0:01:21.40,Default,,0,0,0,,早高峰把我挤成罐头\N挤得我喘不上劲\N{\fnGeorgia\fs38\i1}Rush hour packs me like a can\NI can barely breathe
+Dialogue: 0,0:01:21.40,0:01:24.62,Default,,0,0,0,,工位的灯白得发凉\N照着我这半条命\N{\fnGeorgia\fs38\i1}The office light is cold and white\Non this half-life of mine
+Dialogue: 0,0:01:24.62,0:01:28.22,Default,,0,0,0,,手机屏上弹出名单\N我把手指按得很紧\N{\fnGeorgia\fs38\i1}A name list pops on my screen\NI press my fingers down hard
+Dialogue: 0,0:01:28.22,0:01:31.33,Default,,0,0,0,,三十五岁这道闸机\N我汗湿了手心\N{\fnGeorgia\fs38\i1}Thirty-five, this gate —\Nmy palms are soaked
+Dialogue: 0,0:01:31.33,0:01:34.55,Default,,0,0,0,,爸的体检单看了三遍\N折好揣进贴身夹层\N{\fnGeorgia\fs38\i1}Dad's checkup, read three times\Nfolded into the pocket on my chest
+Dialogue: 0,0:01:34.55,0:01:37.62,Default,,0,0,0,,再难也得让他下次复查\N敢说不疼\N{\fnGeorgia\fs38\i1}However hard, next visit\Nhe must say it doesn't hurt
+Dialogue: 0,0:01:37.62,0:01:44.49,Default,,0,0,0,,可这口气咽不下也得嚼碎\N我忍着不出声\N{\fnGeorgia\fs38\i1}I can't swallow this breath\Nso I chew it down and stay quiet
+Dialogue: 0,0:01:44.49,0:01:50.64,Default,,0,0,0,,我住隔断房墙薄得听见\N{\fnGeorgia\fs38\i1}I live in a partitioned room, the wall so thin I hear
+Dialogue: 0,0:01:50.64,0:01:57.91,Default,,0,0,0,,隔壁也在小声说再撑一年\N{\fnGeorgia\fs38\i1}Next door whispers too: hold on one more year
+Dialogue: 0,0:01:57.91,0:02:01.13,Default,,0,0,0,,嘿嘿再撑一年\N{\fnGeorgia\fs38\i1}Hey hey, one more year
+Dialogue: 0,0:02:01.13,0:02:04.40,Default,,0,0,0,,嘿嘿会好起来的\N{\fnGeorgia\fs38\i1}Hey hey, it'll get better
+Dialogue: 0,0:02:04.40,0:02:07.61,Default,,0,0,0,,嘿嘿再撑一年\N{\fnGeorgia\fs38\i1}Hey hey, one more year
+Dialogue: 0,0:02:07.61,0:02:10.63,Default,,0,0,0,,嘿嘿会好起来的\N{\fnGeorgia\fs38\i1}Hey hey, it'll get better
+Dialogue: 0,0:02:10.63,0:02:13.94,Default,,0,0,0,,有时候也想卷起铺盖\N就回老地方\N{\fnGeorgia\fs38\i1}Sometimes I want to roll my bedding\Nand go back where I came from
+Dialogue: 0,0:02:13.94,0:02:17.11,Default,,0,0,0,,可一想到爸妈\N还没坐过我这间房\N{\fnGeorgia\fs38\i1}But Mom and Dad\Nhave never sat in this room
+Dialogue: 0,0:02:17.11,0:02:20.39,Default,,0,0,0,,我把背包一脚踹进床底的月光\N{\fnGeorgia\fs38\i1}I kick the backpack\Ninto the moonlight under the bed
+Dialogue: 0,0:02:20.39,0:02:23.85,Default,,0,0,0,,压住它才敢说我挺好你们别慌\N{\fnGeorgia\fs38\i1}Only then can I say I'm fine\NDon't you worry
+Dialogue: 0,0:02:23.85,0:02:29.53,Default,,0,0,0,,我住隔断房墙薄得听见\N{\fnGeorgia\fs38\i1}I live in a partitioned room, the wall so thin I hear
+Dialogue: 0,0:02:29.53,0:02:36.74,Default,,0,0,0,,隔壁也在小声说再撑一年\N{\fnGeorgia\fs38\i1}Next door whispers too: hold on one more year
+Dialogue: 0,0:02:36.74,0:02:42.48,Default,,0,0,0,,再撑一年就能回家过年\N{\fnGeorgia\fs38\i1}One more year\Nand I can go home for New Year
+Dialogue: 0,0:02:42.48,0:02:46.56,Default,,0,0,0,,嘿嘿再撑一年\N{\fnGeorgia\fs38\i1}Hey hey, one more year
+Dialogue: 0,0:02:46.56,0:02:51.36,Default,,0,0,0,,嘿嘿会好起来的\N{\fnGeorgia\fs38\i1}Hey hey, it'll get better
+Dialogue: 0,0:02:51.36,0:02:54.80,Default,,0,0,0,,隔断房墙很薄……\N{\fnGeorgia\fs38\i1}The wall is so thin...
+Dialogue: 0,0:02:54.80,0:03:01.11,Default,,0,0,0,,再撑一年……\N{\fnGeorgia\fs38\i1}One more year...
+Dialogue: 0,0:03:01.11,0:03:04.48,Default,,0,0,0,,隔断房墙很薄……\N{\fnGeorgia\fs38\i1}The wall is so thin...
+Dialogue: 0,0:03:04.48,0:03:08.06,Default,,0,0,0,,再撑一年……\N{\fnGeorgia\fs38\i1}One more year...

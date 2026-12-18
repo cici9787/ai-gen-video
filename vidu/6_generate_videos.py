@@ -251,10 +251,16 @@ def wait_task(client: Vidu, task_id: str) -> str:
         print(f"  任务 {task_id}：{state}")
         if state == "success":
             creations = task.get("creations") or []
-            uri = creations[0].get("download_uri") if creations else ""
-            if not uri:
-                raise ViduError(f"任务成功但没有下载地址：{task_id}")
-            return uri
+            creation = creations[0] if creations else {}
+            uri = (
+                creation.get("download_uri")
+                or creation.get("nomark_uri")
+                or creation.get("uri")
+                or ""
+            )
+            if uri:
+                return uri
+            print(f"  任务 {task_id} 已成功，下载地址还没就绪")
         if state in {"failed", "canceled"}:
             raise ViduError(f"任务失败：{task_id} {task.get('err_msg') or task.get('err_code')}")
         time.sleep(8)
